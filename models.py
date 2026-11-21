@@ -26,4 +26,11 @@ class Transaction:
         self.recipient = recipient
 
     def __str__(self):
-        return f"{self.type} from {self.date} in {self.merchant}: {self.amount} {self.currency}"
+        addon = ""
+        if self.merchant:
+            addon += f" in {self.merchant}"
+        if self.recipient:
+            addon += f" to {self.recipient}"
+        if self.sender:
+            addon += f" from {self.sender}"
+        return f"{self.type} from {self.date}{addon}: {self.amount} {self.currency}"

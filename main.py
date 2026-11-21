@@ -4,14 +4,13 @@ import re
 from decimal import Decimal
 from datetime import datetime
 from models import Transaction
+from view import show_statistics
 year = 2026
 
-
 def read_pdf():
-    overall_income = 0
     start_pattern = r"(?m)^\d{2}\.\d{2}\.[ \t]+"
     patterns = {
-        "date":{
+        "date": {
             "pattern": r"Období:\s*(\d{1,2}\.\s*\d{1,2}\.\s*\d{4})\s*-\s*(\d{1,2}\.\s*\d{1,2}\.\s*\d{4})",
             "type": "date_range"
         },
@@ -37,66 +36,214 @@ def read_pdf():
         }
     }
     transaction_patterns = {
-        "card_payment": r"(\d{2}\.\d{2})\.\s+Transakce\s+platební\s+kartou\s+\d+\s+(-?\d+(?: \d{3})*,\d{2})\s+(-?\d+(?: \d{3})*,\d{2})\n\d+\s+\d+\s+\d+\nMísto:\s+([\w. ]+)\s+(Praha|Prague)( [\w\- ]+)?\n",
-        "top_up": r"(\d{2}\.\d{2})\.\s+Platba\s+služeb\s+mobilního\s+operátora\s+DOBÍJENÍ\s+O2\s+\d+\s+(-?\d+(?: \d{3})*,\d{2})\s+(-?\d+(?: \d{3})*,\d{2})\n",
+        "card_payment": (
+            r"(\d{2}\.\d{2})\."
+            r"[ \t]+Transakce[ \t]+platební[ \t]+kartou[ \t]+"
+            r"\d+[ \t]+"
+            r"(-?\d+(?: \d{3})*,\d{2})[ \t]+"
+            r"(-?\d+(?: \d{3})*,\d{2})\n"
+            r"\d+[ \t]+\d+[ \t]+\d+\n"
+            r"Místo:[ \t]*([^\r\n]+)"                 # Merchant
+            # r"[^\d\n]+?( [\w\- ]+)?\n"                #
+        ),
+        "top_up": (
+            r"(\d{2}\.\d{2})\.[ \t]+"                                           # Date
+            r"Platba[ \t]+služeb[ \t]+mobilního[ \t]+operátora[ \t]+DOBÍJENÍ[ \t]+O2[ \t]+"    #
+            r"\d+[ \t]+"
+            r"(-?\d+(?: \d{3})*,\d{2})[ \t]+"
+            r"(-?\d+(?: \d{3})*,\d{2})\n"
+        ),
         # "savings_got": r"(\d{2}\.\d{2})\.\s+Bezhotovostní\s+převod\s+EB\s+[",
-            "sent_to_me": r"(\d{2}\.\d{2})\.[ \t]+Příchozí[ \t]+úhrada[ \t]+okamžitá[ \t]+([^\d\n]+?)[ \t]+\d+[ \t]+(-?\d+(?: \d{3})*,\d{2})[ \t]+(-?\d+(?: \d{3})*,\d{2})\n(\d+/\d{4})",
-            "sent_from_me": r"(\d{2}\.\d{2})\.[ \t]+Odchozí[ \t]+úhrada[ \t]+okamžitá[ \t]+([^\d\n]+?)[ \t]+\d+[ \t]+(-?\d+(?: \d{3})*,\d{2})[ \t]+(-?\d+(?: \d{3})*,\d{2})\n(\d+/\d{4})",
+        "sent_to_me": (
+            r"(\d{2}\.\d{2})\.[ \t]+"          # Date
+            r"Příchozí[ \t]+úhrada[ \t]+"
+            r"([^\d\n]+?)[ \t]+"               # Sender name
+            r"\d+[ \t]+"
+            r"(-?\d+(?: \d{3})*,\d{2})[ \t]+"  # Amount
+            r"(-?\d+(?: \d{3})*,\d{2})\n"      # Balance
+            r"((?:\d+-)?\d+/\d{4})"            # Sender bank number
+        ),
+        "sent_from_me": (
+            r"(\d{2}\.\d{2})\."                # Date
+            r"[ \t]+Odchozí[ \t]+úhrada[ \t]+"
+            r"([^\d\r\n]*?)[ \t]*"             # Recipient name
+            r"\d+[ \t]+"
+            r"(-?\d+(?: \d{3})*,\d{2})[ \t]+"  # Amount
+            r"(-?\d+(?: \d{3})*,\d{2})\n"      # Balance
+            r"((?:\d+-)?\d+/\d{4})"            # Recipient bank number
+        ),
         }
     transactions_calculated = []
-    table_patterns = {
-
-    }
-    merchants_old = {
-        "action b032": "Action",
-        "lidl dekuje za nakup": "Lidl",
-        "dm dekuje za vas naku": "dm",
-        "albert vam dekuje": "Albert",
-        "bageterie boulevard": "Bageterie",
-        "alza.cz": "Alza",
-        "kaufland cz": "Kaufland",
-    }
     merchants = {
-        "KFC": ["kfc"],
+
+        # Groceries
         "Lidl": ["lidl"],
         "Albert": ["albert"],
         "Billa": ["billa"],
-        "Burger King": ["bk palladium", "bk", "bk praha"],
-        "McDonalds": ["mcdonalds"],
-        "DM": ["dm", "dm dekuje za vas naku"],
         "Kaufland": ["kaufland"],
-        "Cafes": ["kavarna"],
+        "Spar": ["spar"],
+        "Mix Markt": ["mix markt"],
+        "Zabka": ["zabka"],
+        "Supermarket": ["supermarket"],
+        "Tesco": ["tesco"],
+
+        # Fast food
+        "KFC": ["kfc"],
+        "Burger King": ["bk palladium", "bk", "bk praha"],
+        "McDonalds": ["mcdonald", "mcd"],
+        "Bageterie": ["bageterie", "bb"],
+        "Burgers": ["burgers"],
+        "Pizzeria": ["pizzeria"],
+
+        # Cafes and restaurants
+        "Kavarna": ["kavarna"],
+        "Bistro": ["bistro"],
+        "Gasperini": ["gasperini"],
+        "Gelateria": ["gelateria"],
+        "Restaurace": ["restaurace"],
+
+        # Clothing
+        "Celio": ["celiostore.cz", "celio"],
         "Reserved": ["reserved"],
-        "Bageterie": ["bageterie"],
+        "H&M": ["hm"],
+
+        # Toiletries and medicine
+        "DM": ["dm", "dm dekuje za vas naku"],
+        "Benu": ["benu"],
+
+        # Technology
         "Alza": ["alza.cz"],
+
+        # Music
         "Kytary": ["kytary.cz"],
-        "Action": ["Action"]
+        "Muziker": ["muziker"],
+
+        # Sport
+        "YMCA": ["ymca"],
+
+        # Education
+        "Preply": ["preply"],
+
+        # Airlines
+        "Ryanair": ["ryanair"],
+        "Smartwings": ["https://www.smartwings/", "smartwings"],
+        "SAS": ["sas"],
+
+        # Trains
+        "RegioJet": ["regiojet.cz", "regiojet"],
+        "Ceske Drahy": ["www.cd.cz/eshop/"],
+        "Trenitalia": ["trenitalia"],
+
+        # Buses
+        "FlixBus": ["flixbus", "flix"],
+        "Liburnija": ["liburnija"],
+
+        # Accommodation
+        "Booking": ["booking.com"],
+
+        # Other travel expenses
+        "Ceske Pojisteni": ["ceskepojisteni"],
+        "Chram": ["chram"],
+        "PID Litacka": ["pidlitacka"],
+
+        # Miscellaneous
+        "Albi": ["albi"],
+        "Action": ["action"],
+        "Luxor": ["luxor"],
+        "Suvenyr": ["suvenyr"],
+
     }
     categories = {
-        "KFC": "fast_food",
+        # Groceries
         "Lidl": "groceries",
         "Albert": "groceries",
         "Billa": "groceries",
+        "Kaufland": "groceries",
+        "Spar": "groceries",
+        "Mix Markt": "groceries",
+        "Zabka": "groceries",
+        "Supermarket": "groceries",
+        "Tesco": "groceries",
+
+        # Fast food
+        "KFC": "fast_food",
         "Burger King": "fast_food",
         "McDonalds": "fast_food",
-        "DM": "toiletries",
-        "Kaufland": "groceries",
-        "Cafes": "cafes",
-        "Reserved": "clothing",
         "Bageterie": "fast_food",
+        "Burgers": "fast_food",
+        "Pizzeria": "fast_food",
+
+        # Cafes and restaurants
+        "Kavarna": "cafes",
+        "Bistro": "cafes",
+        "Gasperini": "cafes",
+        "Gelateria": "cafes",
+        "Restaurace": "cafes",
+
+        # Clothing
+        "Celio": "clothing",
+        "Reserved": "clothing",
+        "H&M": "clothing",
+
+        # Toiletries and medicine
+        "DM": "toiletries",
+        "Benu": "medicine",
+
+        # Technology
         "Alza": "tech",
+
+        # Music
         "Kytary": "music",
-        "Action": "general_shopping",
+        "Muziker": "music",
+
+        # Sport
+        "YMCA": "sport",
+
+        # Education
+        "Preply": "education",
+
+        # Airlines
+        "Ryanair": "airlines",
+        "Smartwings": "airlines",
+        "SAS": "airlines",
+
+        # Trains
+        "RegioJet": "trains",
+        "Ceske Drahy": "trains",
+        "Trenitalia": "trains",
+
+        # Buses
+        "FlixBus": "buses",
+        "Liburnija": "buses",
+
+        # Accommodation
+        "Booking": "accommodation",
+
+        # Other travel expenses
+        "Ceske Pojisteni": "traveling",
+        "Chram": "traveling",
+        "PID Litacka": "traveling",
+
+        # Miscellaneous
+        "Albi": "miscellaneous",
+        "Action": "miscellaneous",
+        "Luxor": "miscellaneous",
+        "Suvenyr": "miscellaneous",
+
+        # Other transaction categories
         "Other": "other",
         "outgoing payment": "outgoing payment",
-        "incoming payment": "incoming payment"
+        "incoming payment": "incoming payment",
+        "Rent": "rent",
     }
+
     results = {}
-    with pdfplumber.open("statements/statement26_10.pdf") as pdf:
+
+    with pdfplumber.open("statements/statement_26_07.pdf") as pdf:
 
         page_text = ""
         for p_page in pdf.pages:
-            page_text += p_page.extract_text()
+            page_text += p_page.extract_text().replace("okamžitá", "")
 
         print(repr(page_text))
 
@@ -135,6 +282,7 @@ def read_pdf():
         recognized_transactions = 0
         overall_transactions = len(transaction_blocks)
         for t_block in transaction_blocks:
+            flag = False
             for t_type, t_pattern in transaction_patterns.items():
                 x_match = re.search(t_pattern, t_block, re.IGNORECASE)
 
@@ -152,24 +300,31 @@ def read_pdf():
                     t_amount = parse_table_values(x_match.group(3), "decimal")
                 t_recipient = None
                 t_sender = None
-                t_merchant = None
                 merchant_message = None
                 if t_type == "card_payment":
                     merchant_message = parse_table_values(x_match.group(4).lower(), "str")
                     t_merchant = identify_merchant(merchant_message, merchants)
-                elif t_type == "sent_to_me":
+                elif t_type in "sent_to_me":
                     t_merchant = None
-                    t_category = "incoming payment"
                     t_sender = second_party
+                    if t_sender.casefold() in ["kyrylo buryk", "andrii kulahin"] and t_amount > 2000:
+                        t_category = "rent"
+                    else:
+                        t_category = "incoming payment"
                 elif t_type == "sent_from_me":
                     t_merchant = None
-                    t_category = "outgoing payment"
                     t_recipient = second_party
+                    if t_recipient.casefold() == "jana kotrbová":
+                        t_category = "rent"
+                    else:
+                        t_category = "outgoing_payment"
                 else:
                     t_merchant = "Other"
 
                 if t_merchant:
                     t_category = categories.get(t_merchant, "Other")
+                if t_category == "other":
+                    print(t_block)
 
                 transactions_calculated.append(Transaction(
                     date=t_date,
@@ -182,9 +337,10 @@ def read_pdf():
                     sender=t_sender,
                     recipient=t_recipient
                 ))
-
+                flag = True
                 break
-
+            # if not flag:
+            #     print(t_block)
         for T in transactions_calculated:
             print(T)
 
@@ -249,20 +405,6 @@ def identify_merchant(m_message, merchants):
                 return merchant
     return "Other"
 
-
-def show_statistics(transactions, categories, period):
-    unique_categories = sorted(list(set(categories.values())))
-    statistics = {}
-    sum = 0
-    for category in unique_categories:
-        for t_item in transactions:
-            if t_item.category == category:
-                sum += t_item.amount
-        statistics[category] = sum
-        print("--------------------------------------------------------------------------")
-        print(f"{period.get('start')}-{period.get('end')} in category {category} you had spent {sum} CZK")
-        sum = 0
-    print("--------------------------------------------------------------------------")
 
 def extract_transactions(pdf):
     pass
