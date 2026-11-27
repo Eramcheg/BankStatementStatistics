@@ -1,7 +1,7 @@
 
 
-def show_statistics(transactions, categories, period):
-    unique_categories = sorted(list(set(categories.values())))
+def show_statistics(transactions, merchants, period):
+    unique_categories = sorted(list(set(map(lambda merchant:  merchant.get('category'), merchants.values()))))
     statistics = {}
     sum = 0
     for category in unique_categories:
