@@ -2,10 +2,8 @@ import pdfplumber
 import re
 import json
 # the command to clear is `cls` on Windows and `clear` on most everything else
-from decimal import Decimal
-from datetime import datetime
 
-from controller.parser import identify_transfer_category, identify_merchant
+from controller.parser import identify_transfer_category, identify_merchant, parse_main_values, parse_table_values
 from model.models import Transaction
 from view.view import show_statistics
 from controller.patterns import (
@@ -21,17 +19,17 @@ def read_pdf():
 
     transactions_calculated = []
 
-    with open("merchants.json") as json_data:
+    with open("merchants.json", encoding="utf-8") as json_data:
         merchants = json.load(json_data)
         json_data.close()
 
-    with open("transaction_filters.json") as transaction_filters:
+    with open("transaction_filters.json", encoding="utf-8") as transaction_filters:
         TRANSACTION_FILTERS = json.load(transaction_filters)
         transaction_filters.close()
 
     results = {}
 
-    with pdfplumber.open("statements/statement_26_07.pdf") as pdf:
+    with pdfplumber.open("statements/statement_26_05.pdf") as pdf:
 
         page_text = ""
         for p_page in pdf.pages:
@@ -83,11 +81,11 @@ def read_pdf():
                 recognized_transactions += 1
 
                 t_date = parse_table_values(x_match.group(1), "date", statement_year)
-                second_party = None
+                counter_party = None
                 if t_type in ["card_payment", "top_up"]:
                     t_amount = parse_table_values(x_match.group(2), "decimal")
                 else:
-                    second_party = parse_table_values(x_match.group(2), "str")
+                    counter_party = parse_table_values(x_match.group(2), "str")
                     t_amount = parse_table_values(x_match.group(3), "decimal")
                 t_recipient = None
                 t_sender = None
@@ -96,13 +94,20 @@ def read_pdf():
                     merchant_message = parse_table_values(x_match.group(4).lower(), "str")
                     t_merchant = identify_merchant(merchant_message, merchants)
                     t_category = merchants.get(t_merchant, {}).get('category', 'Other')
+                elif t_type in "top_up":
+                    t_merchant = None
+                    t_category = "necessities"
+                elif t_type in "sent":
+                    t_merchant = None
+                    t_sender = counter_party
+                    t_category = identify_transfer_category(t_sender, t_amount, None, t_date, TRANSACTION_FILTERS)
                 elif t_type in "sent_to_me":
                     t_merchant = None
-                    t_sender = second_party
+                    t_sender = counter_party
                     t_category = identify_transfer_category(t_sender, t_amount, "incoming", t_date, TRANSACTION_FILTERS)
                 elif t_type == "sent_from_me":
                     t_merchant = None
-                    t_recipient = second_party
+                    t_recipient = counter_party
                     t_category = identify_transfer_category(t_recipient, t_amount, "outgoing", t_date, TRANSACTION_FILTERS)
                 else:
                     t_merchant = "Other"
@@ -114,7 +119,7 @@ def read_pdf():
                     currency="CZK",
                     type=t_type,
                     merchant=t_merchant,
-                    merchant_message=merchant_message,
+                    merchant_message=merchant_message,      
                     category=t_category,
                     sender=t_sender,
                     recipient=t_recipient
@@ -127,58 +132,11 @@ def read_pdf():
             print(T)
 
         show_statistics(transactions_calculated, merchants, results["date"])
-        print("=============================================")
+        print("=========================================+====")
         print(f"Overall {overall_transactions}")
         print(f"Overall recognised {recognized_transactions}")
         print("=============================================")
         print(results)
-
-
-def parse_main_values(match, value_type, statement_year=0):
-    if value_type == "str":
-        return match.group(1)
-
-    elif value_type == "decimal":
-        value = match.group(1)
-        value = value.replace(" ", "").replace("\xa0", "")
-        value = value.replace(",", ".")
-        return Decimal(value)
-
-    elif value_type == "date":
-        date = match.replace(" ", "")
-
-        return datetime.strptime(f"{date}.{statement_year}", "%d.%m.%Y").date(),
-
-    elif value_type == "date_range":
-        start = match.group(1).replace(" ", "")
-        end = match.group(2).replace(" ", "")
-
-        return {
-            "start": datetime.strptime(start, "%d.%m.%Y").date(),
-            "end": datetime.strptime(end, "%d.%m.%Y").date(),
-        }
-
-    raise ValueError(f"Unknown type: {value_type}")
-
-
-
-
-
-def parse_table_values(string, value_type, statement_year=0):
-    if value_type == "str":
-        return str(string)
-
-    elif value_type == "decimal":
-        value = string.replace(" ", "").replace("\xa0", "")
-        value = value.replace(",", ".")
-        return Decimal(value)
-
-    elif value_type == "date":
-        date = string.replace(" ", "")
-
-        return datetime.strptime(f"{date}.{statement_year}", "%d.%m.%Y").date()
-
-    raise ValueError(f"Unknown type: {value_type}")
 
 
 def extract_transactions(pdf):

@@ -43,7 +43,14 @@ TRANSACTION_PATTERNS = {
         r"(-?\d+(?: \d{3})*,\d{2})[ \t]+"
         r"(-?\d+(?: \d{3})*,\d{2})\n"
     ),
-    # "savings_got": r"(\d{2}\.\d{2})\.\s+Bezhotovostní\s+převod\s+EB\s+[",
+    "sent": (
+        r"(\d{2}\.\d{2})\.[ \t]+"
+        r"Bezhotovostní[ \t]+převod[ \t]+EB[ \t]+" 
+        r"([^\d\n]+?)[ \t]+"               # Sender name 
+        r"\d+[ \t]+"                       # transaction number
+        r"(-?\d+(?: \d{3})*,\d{2})[ \t]+"  # Amount
+        r"(-?\d+(?: \d{3})*,\d{2})\n"      # Balance
+        ),
     "sent_to_me": (
         r"(\d{2}\.\d{2})\.[ \t]+"          # Date
         r"Příchozí[ \t]+úhrada[ \t]+"
