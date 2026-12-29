@@ -1,0 +1,338 @@
+from dataclasses import replace
+
+from database.db import (
+    insert_transaction,
+    get_transaction,
+    get_merchants,
+    insert_merchant_alias,
+    get_merchant_aliases,
+    get_merchant_by_alias,
+    delete_transaction, delete_category, get_transactions,
+)
+import sqlite3
+import pytest
+
+from model.db_models import Transaction
+
+
+def test_insert_transaction(con, transaction):
+    result = insert_transaction(con, transaction)
+
+    cur = con.execute(
+        "SELECT * FROM transactions WHERE transaction_id = ?",
+        (result,)
+    )
+    row = cur.fetchone()
+
+    assert row is not None
+    assert row["transaction_id"] == result
+    assert row["merchant_id"] == transaction.merchant_id
+    assert row["category_id"] == transaction.category_id
+    assert row["transaction_date"] == transaction.transaction_date.isoformat()
+    assert row["transaction_hash"] == transaction.transaction_hash
+    assert row["bank_transaction_id"] == transaction.bank_transaction_id
+    assert row["amount_minor"] == transaction.amount_minor
+    assert row["currency"] == transaction.currency
+    assert row["type"] == transaction.type
+    assert row["merchant_message"] == transaction.merchant_message
+    assert row["recipient"] == transaction.recipient
+    assert row["sender"] == transaction.sender
+
+
+def test_insert_duplicate_transaction(con, transaction):
+    insert_transaction(con, transaction)
+
+    with pytest.raises(sqlite3.IntegrityError):
+        insert_transaction(con, transaction)
+
+    row = con.execute(
+        "SELECT COUNT(*) FROM transactions"
+    ).fetchone()
+
+    assert row[0] == 1
+
+
+def test_insert_transaction_without_merchant(con, transaction):
+    transaction.merchant_id = None
+
+    result = insert_transaction(con, transaction)
+
+    row = con.execute(
+        "SELECT merchant_id FROM transactions WHERE transaction_id = ?",
+        (result,)
+    ).fetchone()
+
+    assert row is not None
+    assert row["merchant_id"] is None
+
+
+def test_insert_transaction_invalid_merchant(con, transaction):
+    transaction.merchant_id = 999999
+
+    with pytest.raises(sqlite3.IntegrityError):
+        insert_transaction(con, transaction)
+
+
+def test_insert_transaction_invalid_category(con, transaction):
+    transaction.category_id = 999999
+
+    with pytest.raises(sqlite3.IntegrityError):
+        insert_transaction(con, transaction)
+
+
+def test_insert_duplicate_hash(con, transaction, inserted_transaction):
+    duplicate = replace(
+        transaction,
+        bank_transaction_id=transaction.bank_transaction_id + 1
+    )
+
+    duplicate.transaction_hash = transaction.transaction_hash
+
+    with pytest.raises(sqlite3.IntegrityError, match="transactions.transaction_hash"):
+        insert_transaction(con, duplicate)
+
+
+def test_insert_duplicate_bank_transaction(con, transaction, inserted_transaction):
+    duplicate = replace(
+        transaction,
+        amount_minor=transaction.amount_minor + 100
+    )
+
+    assert duplicate.transaction_hash != transaction.transaction_hash
+
+    with pytest.raises(
+        sqlite3.IntegrityError,
+        match="transactions.transaction_date, transactions.bank_transaction_id"
+    ):
+        insert_transaction(con, duplicate)
+
+
+def test_insert_multiple_transactions(con, transaction):
+    second_transaction = replace(
+        transaction,
+        bank_transaction_id=transaction.bank_transaction_id + 1,
+        amount_minor=transaction.amount_minor + 100
+    )
+
+    first_id = insert_transaction(con, transaction)
+    second_id = insert_transaction(con, second_transaction)
+
+    assert first_id != second_id
+
+    row = con.execute(
+        "SELECT COUNT(*) FROM transactions"
+    ).fetchone()
+
+    assert row[0] == 2
+
+
+def test_insert_transaction_optional_fields(con, transaction):
+    trans = replace(
+        transaction,
+        merchant_message="Payment for groceries",
+        recipient="Lidl",
+        sender="John Doe"
+    )
+
+    result = insert_transaction(con, trans)
+
+    row = con.execute(
+        "SELECT * FROM transactions WHERE transaction_id = ?",
+        (result,)
+    ).fetchone()
+
+    assert row is not None
+    assert row["merchant_message"] == trans.merchant_message
+    assert row["recipient"] == trans.recipient
+    assert row["sender"] == trans.sender
+
+
+def test_get_transaction(con, transaction, inserted_transaction):
+    result = get_transaction(con, inserted_transaction)
+
+    assert result is not None
+    assert isinstance(result, Transaction)
+    assert result.transaction_id == inserted_transaction
+    assert result.merchant_id == transaction.merchant_id
+    assert result.category_id == transaction.category_id
+    assert result.transaction_date == transaction.transaction_date
+    assert result.transaction_hash == transaction.transaction_hash
+    assert result.bank_transaction_id == transaction.bank_transaction_id
+    assert result.amount_minor == transaction.amount_minor
+    assert result.currency == transaction.currency
+    assert result.type == transaction.type
+    assert result.merchant_message == transaction.merchant_message
+    assert result.recipient == transaction.recipient
+    assert result.sender == transaction.sender
+
+
+def test_get_transaction_not_found(con):
+    result = get_transaction(con, 999999)
+
+    assert result is None
+
+
+def test_get_correct_transaction(
+    con, transaction, transaction_factory
+):
+    second_transaction = replace(
+        transaction,
+        bank_transaction_id=transaction.bank_transaction_id + 1,
+        amount_minor=transaction.amount_minor + 100
+    )
+
+    first_id = transaction_factory(transaction)
+    second_id = transaction_factory(second_transaction)
+
+    first = get_transaction(con, first_id)
+    second = get_transaction(con, second_id)
+
+    assert first is not None
+    assert second is not None
+
+    assert first.transaction_id == first_id
+    assert second.transaction_id == second_id
+
+    assert first.amount_minor == transaction.amount_minor
+    assert second.amount_minor == second_transaction.amount_minor
+
+
+def test_get_transaction_without_merchant(
+    con, transaction, transaction_factory
+):
+    trans = replace(transaction, merchant_id=None)
+
+    transaction_id = transaction_factory(trans)
+
+    result = get_transaction(con, transaction_id)
+
+    assert result is not None
+    assert result.merchant_id is None
+
+
+def test_get_transaction_optional_fields(
+    con, transaction, transaction_factory
+):
+    trans = replace(
+        transaction,
+        merchant_message="Payment for groceries",
+        recipient="Lidl",
+        sender="John Doe"
+    )
+
+    transaction_id = transaction_factory(trans)
+
+    result = get_transaction(con, transaction_id)
+
+    assert result is not None
+    assert result.merchant_message == trans.merchant_message
+    assert result.recipient == trans.recipient
+    assert result.sender == trans.sender
+
+
+def test_delete_transaction(con, inserted_transaction):
+    result = delete_transaction(con, inserted_transaction)
+
+    assert result == 1
+
+    row = con.execute(
+        "SELECT * FROM transactions WHERE transaction_id = ?",
+        (inserted_transaction,)
+    ).fetchone()
+
+    assert row is None
+
+
+def test_delete_transaction_not_found(con):
+    result = delete_transaction(con, 999999)
+
+    assert result == 0
+
+
+def test_delete_correct_transaction(
+    con, transaction, transaction_factory
+):
+    second_transaction = replace(
+        transaction,
+        bank_transaction_id=transaction.bank_transaction_id + 1
+    )
+
+    first_id = transaction_factory(transaction)
+    second_id = transaction_factory(second_transaction)
+
+    result = delete_transaction(con, first_id)
+
+    assert result == 1
+
+    rows = con.execute(
+        "SELECT transaction_id FROM transactions"
+    ).fetchall()
+
+    assert len(rows) == 1
+    assert rows[0]["transaction_id"] == second_id
+
+
+def test_delete_transaction_twice(con, inserted_transaction):
+    first_result = delete_transaction(con, inserted_transaction)
+    second_result = delete_transaction(con, inserted_transaction)
+
+    assert first_result == 1
+    assert second_result == 0
+
+
+def test_get_transactions_empty(con):
+    result = get_transactions(con)
+
+    assert result == []
+
+
+def test_get_transactions_single(
+    con, transaction, inserted_transaction
+):
+    result = get_transactions(con)
+
+    assert isinstance(result, list)
+    assert len(result) == 1
+
+    trans = result[0]
+
+    assert isinstance(trans, Transaction)
+    assert trans.transaction_id == inserted_transaction
+    assert trans.merchant_id == transaction.merchant_id
+    assert trans.category_id == transaction.category_id
+    assert trans.transaction_date == transaction.transaction_date
+    assert trans.transaction_hash == transaction.transaction_hash
+    assert trans.bank_transaction_id == transaction.bank_transaction_id
+    assert trans.amount_minor == transaction.amount_minor
+    assert trans.currency == transaction.currency
+    assert trans.type == transaction.type
+    assert trans.merchant_message == transaction.merchant_message
+    assert trans.recipient == transaction.recipient
+    assert trans.sender == transaction.sender
+
+
+def test_get_transactions_multiple(
+    con, transaction, transaction_factory
+):
+    second_transaction = replace(
+        transaction,
+        bank_transaction_id=transaction.bank_transaction_id + 1,
+        amount_minor=transaction.amount_minor + 100
+    )
+
+    first_id = transaction_factory(transaction)
+    second_id = transaction_factory(second_transaction)
+
+    result = get_transactions(con)
+
+    assert len(result) == 2
+
+    transactions = {
+        trans.transaction_id: trans for trans in result
+    }
+
+    assert set(transactions) == {first_id, second_id}
+
+    assert transactions[first_id].amount_minor == transaction.amount_minor
+    assert transactions[second_id].amount_minor == second_transaction.amount_minor
+

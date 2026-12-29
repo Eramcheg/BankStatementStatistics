@@ -1,5 +1,6 @@
 # database/db.py
 import sqlite3
+from datetime import date
 
 from model.db_models import Transaction, Category, Merchant
 
@@ -104,7 +105,7 @@ def get_categories(con: sqlite3.Connection) -> list[Category]:
     cur = con.execute("SELECT category_id, category_name FROM categories ORDER BY category_name")
     rows = cur.fetchall()
 
-    return [Category(**dict(row)) for row in rows   ]
+    return [Category(**dict(row)) for row in rows]
 
 
 def insert_merchant(con: sqlite3.Connection, merchant_name: str, category_id: int) -> int:
@@ -216,6 +217,38 @@ def insert_transaction(con: sqlite3.Connection, transaction: Transaction) -> int
     )
 
     return cur.lastrowid
+
+
+def delete_transaction(con: sqlite3.Connection, transaction_id: int) -> int:
+    cur = con.cursor()
+    cur.execute("DELETE FROM transactions WHERE transaction_id=?", (transaction_id, ))
+    return cur.rowcount
+
+
+def get_transaction(con: sqlite3.Connection, transaction_id: int) -> Transaction | None:
+    cur = con.execute("SELECT transaction_id, merchant_id, category_id, transaction_date, bank_transaction_id, amount_minor, currency, type, merchant_message, recipient, sender FROM transactions WHERE transaction_id=?", (transaction_id,))
+    row = cur.fetchone()
+    if row is None:
+        return None
+    data = dict(row)
+    data["transaction_date"] = date.fromisoformat(data["transaction_date"]  )
+    return Transaction(**dict(data))
+
+
+def get_transactions(con: sqlite3.Connection) -> list[Transaction]:
+    cur = con.execute("SELECT transaction_id, merchant_id, category_id, transaction_date, bank_transaction_id, amount_minor, currency, type, merchant_message, recipient, sender FROM transactions ")
+    rows = cur.fetchall()
+    transactions = []
+
+    for row in rows:
+        data = dict(row)
+        data["transaction_date"] = date.fromisoformat(
+            data["transaction_date"]
+        )
+
+        transactions.append(Transaction(**data))
+
+    return transactions
 
 
 def get_monthly_expenses(year, month):
