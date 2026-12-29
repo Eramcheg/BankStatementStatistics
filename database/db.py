@@ -1,12 +1,18 @@
 # database/db.py
 import sqlite3
 from datetime import date
+from pathlib import Path
 
 from model.db_models import Transaction, Category, Merchant
 
+BASE_DIR = Path(__file__).resolve().parent.parent
+DB_PATH = BASE_DIR / "data" / "expenses.db"
 
-def get_connection():
-    con = sqlite3.connect("../data/expenses.db")
+
+def get_connection(db_path: Path = DB_PATH)->sqlite3.Connection:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+
+    con = sqlite3.connect(db_path)
     con.execute("PRAGMA foreign_keys = ON")
     con.row_factory = sqlite3.Row
     return con
@@ -352,19 +358,3 @@ def get_transactions(con: sqlite3.Connection) -> list[Transaction]:
         transactions.append(Transaction(**data))
 
     return transactions
-
-
-def get_monthly_expenses(year, month):
-    pass
-
-
-if __name__ == "__main__":
-    connection = get_connection()
-    initialize_database(connection)
-
-    insert_category(connection, "Other")
-    # print(get_category(connection, 1))
-    # insert_merchant(connection, "Lidl", 2)
-    delete_category(connection, 2)
-    # insert_merchant_alias(connection, 1, "lidl")
-    connection.commit()
