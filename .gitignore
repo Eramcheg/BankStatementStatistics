@@ -7,6 +7,9 @@
 # Python
 __pycache__/
 *.pyc
+.pytest_cache
+
+.coverage
 
 # Environment variables and secrets
 .env

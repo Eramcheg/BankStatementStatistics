@@ -29,7 +29,7 @@ def read_pdf():
 
     results = {}
 
-    with pdfplumber.open("statements/statement_26_05.pdf") as pdf:
+    with pdfplumber.open("statements/statement_26_10.pdf") as pdf:
 
         page_text = ""
         for p_page in pdf.pages:

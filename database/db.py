@@ -1,0 +1,234 @@
+# database/db.py
+import sqlite3
+
+from model.db_models import Transaction, Category, Merchant
+
+
+def get_connection():
+    con = sqlite3.connect("../data/expenses.db")
+    con.execute("PRAGMA foreign_keys = ON")
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def initialize_database(con: sqlite3.Connection):
+    cur = con.cursor()
+
+    cur.execute("""
+                CREATE TABLE IF NOT EXISTS "categories" (
+                    "category_id"	INTEGER,
+                    "category_name"	TEXT NOT NULL UNIQUE,
+                    "created_at"	TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    "updated_at"	TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY("category_id")
+                )
+                """)
+    cur.execute("""
+        INSERT INTO categories (category_id, category_name)
+        VALUES (0, 'Uncategorized')
+        ON CONFLICT(category_id) DO NOTHING
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS "merchants" (
+            "merchant_id"	INTEGER,
+            "merchant_name"	TEXT NOT NULL UNIQUE,
+            "category_id"	INTEGER NOT NULL DEFAULT 0,
+            "created_at"	TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updated_at"	TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY("merchant_id"),
+            FOREIGN KEY("category_id") REFERENCES "categories"("category_id") ON DELETE SET DEFAULT
+        )
+        """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS "merchant_aliases" (
+            "alias_id"	INTEGER,
+            "merchant_id"	INTEGER NOT NULL,
+            "alias"    TEXT NOT NULL UNIQUE, 
+            "created_at"	TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updated_at"	TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY("alias_id"),
+            FOREIGN KEY("merchant_id") REFERENCES "merchants"("merchant_id") ON DELETE CASCADE
+        )
+        """)
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS "transactions" (
+        "transaction_id"	INTEGER,
+        "merchant_id"	INTEGER,
+        "category_id"	INTEGER NOT NULL DEFAULT 0,
+        "transaction_date"	TEXT NOT NULL,
+        "transaction_hash"	TEXT NOT NULL UNIQUE,
+        "bank_transaction_id"	INTEGER NOT NULL,
+        "amount_minor"	INTEGER NOT NULL,
+        "currency"	TEXT NOT NULL,
+        "type"	TEXT NOT NULL,
+        "merchant_message"	TEXT,
+        "recipient"	TEXT,
+        "sender"	TEXT,
+        "created_at"	TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updated_at"	TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE("transaction_date","bank_transaction_id"),
+        PRIMARY KEY("transaction_id"),
+        FOREIGN KEY("category_id") REFERENCES "categories"("category_id") ON DELETE SET DEFAULT,
+        FOREIGN KEY("merchant_id") REFERENCES "merchants"("merchant_id") ON DELETE SET NULL
+    )
+    """)
+
+    con.commit()
+
+
+def insert_category(con: sqlite3.Connection, category_name: str) -> int:
+    category_name = category_name.strip()
+    if not category_name:
+        raise ValueError("Category name cannot be empty")
+    cur = con.cursor()
+    cur.execute("INSERT INTO categories (category_name) VALUES (?)", (category_name,))
+    return cur.lastrowid
+
+
+def delete_category(con: sqlite3.Connection, category_id: int) -> int:
+    cur = con.cursor()
+    cur.execute("DELETE FROM categories WHERE category_id=?", (category_id,))
+    return cur.rowcount
+
+
+def get_category(con: sqlite3.Connection, category_id: int) -> Category | None:
+    cur = con.execute("SELECT category_id,category_name FROM categories WHERE category_id=?", (category_id,))
+    row = cur.fetchone()
+    if row is None:
+        return None
+
+    return Category(**dict(row))
+
+
+def get_categories(con: sqlite3.Connection) -> list[Category]:
+    cur = con.execute("SELECT category_id, category_name FROM categories ORDER BY category_name")
+    rows = cur.fetchall()
+
+    return [Category(**dict(row)) for row in rows   ]
+
+
+def insert_merchant(con: sqlite3.Connection, merchant_name: str, category_id: int) -> int:
+    merchant_name = merchant_name.strip()
+    if not merchant_name:
+        raise ValueError("Merchant name cannot be empty")
+    cur = con.cursor()
+
+    cur.execute(
+        "INSERT INTO merchants (merchant_name, category_id) VALUES (?, ?)",
+        (merchant_name, category_id)
+    )
+    return cur.lastrowid
+
+
+def delete_merchant(con: sqlite3.Connection, merchant_id: int) -> int:
+    cur = con.cursor()
+    cur.execute("DELETE FROM merchants WHERE merchant_id=?", (merchant_id, ))
+    return cur.rowcount
+
+
+def get_merchant(con: sqlite3.Connection, merchant_id: int) -> Merchant | None:
+    cur = con.execute("SELECT merchant_id, merchant_name, category_id FROM merchants WHERE merchant_id=?", (merchant_id,))
+
+    row = cur.fetchone()
+
+    if row is None:
+        return None
+
+    merchant = Merchant(**dict(row))
+    merchant.aliases = get_merchant_aliases(con, merchant_id)
+
+    return merchant
+
+
+def get_merchant_aliases(
+    con: sqlite3.Connection,
+    merchant_id: int
+) -> list[str]:
+    cur = con.execute(
+        "SELECT alias FROM merchant_aliases WHERE merchant_id = ?",
+        (merchant_id,)
+    )
+
+    return [row["alias"] for row in cur.fetchall()]
+
+
+def get_merchant_by_alias(
+    con: sqlite3.Connection,
+    alias: str
+) -> Merchant | None:
+    row = con.execute(
+        "SELECT merchant_id FROM merchant_aliases WHERE alias = ?",
+        (alias,)
+    ).fetchone()
+
+    if row is None:
+        return None
+
+    return get_merchant(con, row["merchant_id"])
+
+
+def get_merchants(con: sqlite3.Connection) -> list[Category]:
+    cur = con.execute("SELECT merchant_id, category_id, merchant_name FROM merchants ORDER BY merchant_name")
+    rows = cur.fetchall()
+    merchants = {
+        row["merchant_id"]: Merchant(**dict(row))
+        for row in rows
+    }
+    aliases = con.execute("""
+            SELECT merchant_id, alias
+            FROM merchant_aliases
+        """).fetchall()
+
+    for row in aliases:
+        merchants[row["merchant_id"]].aliases.append(row["alias"])
+
+    return list(merchants.values())
+
+
+def insert_merchant_alias(con: sqlite3.Connection, merchant_id: int, alias: str) -> int:
+    alias = alias.strip()
+    if not alias:
+        raise ValueError("Alias cannot be empty")
+    cur = con.cursor()
+
+    cur.execute(
+        "INSERT INTO merchant_aliases (merchant_id, alias) VALUES (?, ?)",
+        (merchant_id, alias)
+    )
+    return cur.lastrowid
+
+
+def insert_transaction(con: sqlite3.Connection, transaction: Transaction) -> int:
+    cur = con.cursor()
+    cur.execute(
+        "INSERT INTO transactions (merchant_id, category_id, transaction_date, transaction_hash, bank_transaction_id, amount_minor, currency, type, merchant_message, recipient, sender) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (transaction.merchant_id,
+        transaction.category_id,
+        transaction.transaction_date.isoformat(),
+        transaction.transaction_hash,
+        transaction.bank_transaction_id,
+        transaction.amount_minor,
+        transaction.currency,
+        transaction.type,
+        transaction.merchant_message,
+        transaction.recipient,
+        transaction.sender)
+    )
+
+    return cur.lastrowid
+
+
+def get_monthly_expenses(year, month):
+    pass
+
+
+if __name__ == "__main__":
+    connection = get_connection()
+    initialize_database(connection)
+
+    insert_category(connection, "Other")
+    # print(get_category(connection, 1))
+    # insert_merchant(connection, "Lidl", 2)
+    delete_category(connection, 2)
+    # insert_merchant_alias(connection, 1, "lidl")
+    connection.commit()
