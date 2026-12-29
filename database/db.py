@@ -87,8 +87,19 @@ def insert_category(con: sqlite3.Connection, category_name: str) -> int:
 
 
 def delete_category(con: sqlite3.Connection, category_id: int) -> int:
+    if category_id == 0:
+        raise ValueError("Cannot delete the default category")
     cur = con.cursor()
     cur.execute("DELETE FROM categories WHERE category_id=?", (category_id,))
+    return cur.rowcount
+
+
+def update_category(con: sqlite3.Connection, category_id: int, category_name: str) -> int:
+    category_name = category_name.strip()
+    if not category_name:
+        raise ValueError("Category name cannot be empty")
+    cur = con.cursor()
+    cur.execute("UPDATE categories SET category_name=? WHERE category_id=?", (category_name, category_id,))
     return cur.rowcount
 
 
@@ -119,6 +130,36 @@ def insert_merchant(con: sqlite3.Connection, merchant_name: str, category_id: in
         (merchant_name, category_id)
     )
     return cur.lastrowid
+
+
+def update_merchant(con: sqlite3.Connection, merchant_id: int, category_id: int, merchant_name: str) -> int:
+    merchant_name = merchant_name.strip()
+    if not merchant_name:
+        raise ValueError("Merchant name cannot be empty")
+    cur = con.cursor()
+
+    cur.execute("""
+        UPDATE merchants SET merchant_name=?, category_id=? 
+        WHERE merchant_id=?
+        """,
+(merchant_name, category_id, merchant_id,)
+    )
+
+    updated_merchants = cur.rowcount
+
+    if updated_merchants == 0:
+        return 0
+
+    cur.execute(
+        """
+        UPDATE transactions
+        SET category_id=?
+        WHERE merchant_id=?
+        """,
+        (category_id, merchant_id)
+    )
+
+    return updated_merchants
 
 
 def delete_merchant(con: sqlite3.Connection, merchant_id: int) -> int:
@@ -199,12 +240,36 @@ def insert_merchant_alias(con: sqlite3.Connection, merchant_id: int, alias: str)
     return cur.lastrowid
 
 
-def insert_transaction(con: sqlite3.Connection, transaction: Transaction) -> int:
+def insert_transaction(
+    con: sqlite3.Connection, transaction: Transaction
+) -> int:
+
+    category_id = transaction.category_id
+
+    if transaction.merchant_id is not None:
+        row = con.execute(
+            "SELECT category_id FROM merchants WHERE merchant_id = ?",
+            (transaction.merchant_id,)
+        ).fetchone()
+
+        if row is None:
+            raise ValueError("Merchant does not exist")
+
+        category_id = row["category_id"]
+
     cur = con.cursor()
-    cur.execute(
-        "INSERT INTO transactions (merchant_id, category_id, transaction_date, transaction_hash, bank_transaction_id, amount_minor, currency, type, merchant_message, recipient, sender) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (transaction.merchant_id,
-        transaction.category_id,
+
+    cur.execute("""
+        INSERT INTO transactions (
+            merchant_id, category_id, transaction_date,
+            transaction_hash, bank_transaction_id,
+            amount_minor, currency, type,
+            merchant_message, recipient, sender
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (
+        transaction.merchant_id,
+        category_id,
         transaction.transaction_date.isoformat(),
         transaction.transaction_hash,
         transaction.bank_transaction_id,
@@ -213,10 +278,36 @@ def insert_transaction(con: sqlite3.Connection, transaction: Transaction) -> int
         transaction.type,
         transaction.merchant_message,
         transaction.recipient,
-        transaction.sender)
-    )
+        transaction.sender
+    ))
 
     return cur.lastrowid
+
+
+def update_transaction(con: sqlite3.Connection, transaction_id: int, merchant_id: int | None, category_id: int) -> int:
+    if merchant_id is not None:
+        row = con.execute(
+            "SELECT category_id FROM merchants WHERE merchant_id = ?",
+            (merchant_id,)
+        ).fetchone()
+
+        if row is None:
+            raise ValueError("Merchant does not exist")
+
+        category_id = row["category_id"]
+
+    cur = con.cursor()
+    cur.execute("""
+            UPDATE transactions 
+            SET merchant_id=?, category_id=?
+            WHERE transaction_id=?
+        """,
+        (merchant_id,
+        category_id,
+        transaction_id,)
+    )
+
+    return cur.rowcount
 
 
 def delete_transaction(con: sqlite3.Connection, transaction_id: int) -> int:
@@ -226,17 +317,29 @@ def delete_transaction(con: sqlite3.Connection, transaction_id: int) -> int:
 
 
 def get_transaction(con: sqlite3.Connection, transaction_id: int) -> Transaction | None:
-    cur = con.execute("SELECT transaction_id, merchant_id, category_id, transaction_date, bank_transaction_id, amount_minor, currency, type, merchant_message, recipient, sender FROM transactions WHERE transaction_id=?", (transaction_id,))
+    cur = con.execute("""
+        SELECT transaction_id, merchant_id, 
+        category_id, transaction_date, bank_transaction_id,
+        amount_minor, currency, type, merchant_message,
+        recipient, sender FROM transactions WHERE transaction_id=?
+        """,
+    (transaction_id,))
     row = cur.fetchone()
     if row is None:
         return None
     data = dict(row)
-    data["transaction_date"] = date.fromisoformat(data["transaction_date"]  )
+    data["transaction_date"] = date.fromisoformat(data["transaction_date"])
     return Transaction(**dict(data))
 
 
 def get_transactions(con: sqlite3.Connection) -> list[Transaction]:
-    cur = con.execute("SELECT transaction_id, merchant_id, category_id, transaction_date, bank_transaction_id, amount_minor, currency, type, merchant_message, recipient, sender FROM transactions ")
+    cur = con.execute("""
+        SELECT transaction_id, merchant_id, 
+        category_id, transaction_date, bank_transaction_id,
+        amount_minor, currency, type,
+        merchant_message, recipient, sender 
+        FROM transactions 
+    """)
     rows = cur.fetchall()
     transactions = []
 

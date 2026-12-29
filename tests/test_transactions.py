@@ -7,7 +7,7 @@ from database.db import (
     insert_merchant_alias,
     get_merchant_aliases,
     get_merchant_by_alias,
-    delete_transaction, delete_category, get_transactions,
+    delete_transaction, delete_category, get_transactions, update_transaction,
 )
 import sqlite3
 import pytest
@@ -69,15 +69,19 @@ def test_insert_transaction_without_merchant(con, transaction):
 def test_insert_transaction_invalid_merchant(con, transaction):
     transaction.merchant_id = 999999
 
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(ValueError):
         insert_transaction(con, transaction)
 
 
 def test_insert_transaction_invalid_category(con, transaction):
-    transaction.category_id = 999999
+    trans = replace(
+        transaction,
+        merchant_id=None,
+        category_id=999999
+    )
 
     with pytest.raises(sqlite3.IntegrityError):
-        insert_transaction(con, transaction)
+        insert_transaction(con, trans)
 
 
 def test_insert_duplicate_hash(con, transaction, inserted_transaction):
@@ -145,6 +149,180 @@ def test_insert_transaction_optional_fields(con, transaction):
     assert row["merchant_message"] == trans.merchant_message
     assert row["recipient"] == trans.recipient
     assert row["sender"] == trans.sender
+
+
+def test_insert_transaction_inherits_merchant_category(
+    con, transaction, category
+):
+    trans = replace(transaction, category_id=0)
+
+    result = insert_transaction(con, trans)
+
+    row = con.execute(
+        "SELECT category_id FROM transactions WHERE transaction_id = ?",
+        (result,)
+    ).fetchone()
+
+    assert row is not None
+    assert row["category_id"] == category
+
+
+def test_update_transaction_correctly(con, inserted_transaction):
+    cur = con.execute(
+        "INSERT INTO categories (category_name) VALUES (?)",
+        ("Entertainment",)
+    )
+    new_category = cur.lastrowid
+
+    cur = con.execute(
+        "INSERT INTO merchants (merchant_name, category_id) VALUES (?, ?)",
+        ("Netflix", new_category)
+    )
+    new_merchant = cur.lastrowid
+
+    result = update_transaction(
+        con, inserted_transaction, new_merchant, new_category
+    )
+
+    row = con.execute(
+        "SELECT * FROM transactions WHERE transaction_id = ?",
+        (inserted_transaction,)
+    ).fetchone()
+
+    assert result == 1
+    assert row is not None
+    assert row["transaction_id"] == inserted_transaction
+    assert row["merchant_id"] == new_merchant
+    assert row["category_id"] == new_category
+
+
+def test_update_transaction_not_found(con, merchant, category):
+    result = update_transaction(
+        con, 999999, merchant, category
+    )
+
+    assert result == 0
+
+
+def test_update_transaction_inherits_merchant_category(
+    con, merchant, category, inserted_transaction
+):
+    cur = con.execute(
+        "INSERT INTO categories (category_name) VALUES (?)",
+        ("Entertainment",)
+    )
+    different_category = cur.lastrowid
+
+    result = update_transaction(
+        con, inserted_transaction, merchant, different_category
+    )
+
+    row = con.execute(
+        "SELECT * FROM transactions WHERE transaction_id = ?",
+        (inserted_transaction,)
+    ).fetchone()
+
+    assert result == 1
+    assert row["merchant_id"] == merchant
+    assert row["category_id"] == category
+
+
+def test_update_transaction_without_merchant(
+    con, inserted_transaction
+):
+    cur = con.execute(
+        "INSERT INTO categories (category_name) VALUES (?)",
+        ("Rent",)
+    )
+    new_category = cur.lastrowid
+
+    result = update_transaction(
+        con, inserted_transaction, None, new_category
+    )
+
+    row = con.execute(
+        "SELECT * FROM transactions WHERE transaction_id = ?",
+        (inserted_transaction,)
+    ).fetchone()
+
+    assert result == 1
+    assert row["merchant_id"] is None
+    assert row["category_id"] == new_category
+
+
+def test_update_transaction_invalid_merchant(
+    con, category, inserted_transaction
+):
+    with pytest.raises(ValueError):
+        update_transaction(
+            con, inserted_transaction, 999999, category
+        )
+
+
+def test_update_transaction_invalid_category(
+    con, inserted_transaction
+):
+    with pytest.raises(sqlite3.IntegrityError):
+        update_transaction(
+            con, inserted_transaction, None, 999999
+        )
+
+
+def test_update_transaction_preserves_original_data(
+    con, inserted_transaction
+):
+    before = dict(con.execute(
+        "SELECT * FROM transactions WHERE transaction_id = ?",
+        (inserted_transaction,)
+    ).fetchone())
+
+    result = update_transaction(
+        con, inserted_transaction, None, 0
+    )
+
+    after = dict(con.execute(
+        "SELECT * FROM transactions WHERE transaction_id = ?",
+        (inserted_transaction,)
+    ).fetchone())
+
+    assert result == 1
+
+    excluded_fields = {"merchant_id", "category_id", "updated_at"}
+
+    for field in before:
+        if field not in excluded_fields:
+            assert before[field] == after[field]
+
+
+def test_update_correct_transaction(
+    con, transaction, transaction_factory
+):
+    second_transaction = replace(
+        transaction,
+        bank_transaction_id=transaction.bank_transaction_id + 1
+    )
+
+    first_id = transaction_factory(transaction)
+    second_id = transaction_factory(second_transaction)
+
+    result = update_transaction(con, first_id, None, 0)
+
+    rows = con.execute(
+        "SELECT transaction_id, merchant_id, category_id FROM transactions"
+    ).fetchall()
+
+    transactions = {
+        row["transaction_id"]: row for row in rows
+    }
+
+    assert result == 1
+    assert len(rows) == 2
+
+    assert transactions[first_id]["merchant_id"] is None
+    assert transactions[first_id]["category_id"] == 0
+
+    assert transactions[second_id]["merchant_id"] == transaction.merchant_id
+    assert transactions[second_id]["category_id"] == transaction.category_id
 
 
 def test_get_transaction(con, transaction, inserted_transaction):
