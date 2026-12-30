@@ -9,7 +9,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = BASE_DIR / "data" / "expenses.db"
 
 
-def get_connection(db_path: Path = DB_PATH)->sqlite3.Connection:
+def get_connection(db_path: Path = DB_PATH) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
 
     con = sqlite3.connect(db_path)
@@ -35,6 +35,11 @@ def initialize_database(con: sqlite3.Connection):
         VALUES (0, 'Uncategorized')
         ON CONFLICT(category_id) DO NOTHING
     """)
+    cur.execute("""
+            INSERT INTO categories (category_id, category_name)
+            VALUES (-1, 'Other')
+            ON CONFLICT(category_id) DO NOTHING
+        """)
     cur.execute("""
         CREATE TABLE IF NOT EXISTS "merchants" (
             "merchant_id"	INTEGER,
@@ -148,8 +153,8 @@ def update_merchant(con: sqlite3.Connection, merchant_id: int, category_id: int,
         UPDATE merchants SET merchant_name=?, category_id=? 
         WHERE merchant_id=?
         """,
-(merchant_name, category_id, merchant_id,)
-    )
+                (merchant_name, category_id, merchant_id,)
+                )
 
     updated_merchants = cur.rowcount
 
@@ -170,12 +175,13 @@ def update_merchant(con: sqlite3.Connection, merchant_id: int, category_id: int,
 
 def delete_merchant(con: sqlite3.Connection, merchant_id: int) -> int:
     cur = con.cursor()
-    cur.execute("DELETE FROM merchants WHERE merchant_id=?", (merchant_id, ))
+    cur.execute("DELETE FROM merchants WHERE merchant_id=?", (merchant_id,))
     return cur.rowcount
 
 
 def get_merchant(con: sqlite3.Connection, merchant_id: int) -> Merchant | None:
-    cur = con.execute("SELECT merchant_id, merchant_name, category_id FROM merchants WHERE merchant_id=?", (merchant_id,))
+    cur = con.execute("SELECT merchant_id, merchant_name, category_id FROM merchants WHERE merchant_id=?",
+                      (merchant_id,))
 
     row = cur.fetchone()
 
@@ -189,8 +195,8 @@ def get_merchant(con: sqlite3.Connection, merchant_id: int) -> Merchant | None:
 
 
 def get_merchant_aliases(
-    con: sqlite3.Connection,
-    merchant_id: int
+        con: sqlite3.Connection,
+        merchant_id: int
 ) -> list[str]:
     cur = con.execute(
         "SELECT alias FROM merchant_aliases WHERE merchant_id = ?",
@@ -201,8 +207,8 @@ def get_merchant_aliases(
 
 
 def get_merchant_by_alias(
-    con: sqlite3.Connection,
-    alias: str
+        con: sqlite3.Connection,
+        alias: str
 ) -> Merchant | None:
     row = con.execute(
         "SELECT merchant_id FROM merchant_aliases WHERE alias = ?",
@@ -215,7 +221,7 @@ def get_merchant_by_alias(
     return get_merchant(con, row["merchant_id"])
 
 
-def get_merchants(con: sqlite3.Connection) -> list[Category]:
+def get_merchants(con: sqlite3.Connection) -> list[Merchant]:
     cur = con.execute("SELECT merchant_id, category_id, merchant_name FROM merchants ORDER BY merchant_name")
     rows = cur.fetchall()
     merchants = {
@@ -247,9 +253,8 @@ def insert_merchant_alias(con: sqlite3.Connection, merchant_id: int, alias: str)
 
 
 def insert_transaction(
-    con: sqlite3.Connection, transaction: Transaction
+        con: sqlite3.Connection, transaction: Transaction
 ) -> int:
-
     category_id = transaction.category_id
 
     if transaction.merchant_id is not None:
@@ -308,17 +313,17 @@ def update_transaction(con: sqlite3.Connection, transaction_id: int, merchant_id
             SET merchant_id=?, category_id=?
             WHERE transaction_id=?
         """,
-        (merchant_id,
-        category_id,
-        transaction_id,)
-    )
+                (merchant_id,
+                 category_id,
+                 transaction_id,)
+                )
 
     return cur.rowcount
 
 
 def delete_transaction(con: sqlite3.Connection, transaction_id: int) -> int:
     cur = con.cursor()
-    cur.execute("DELETE FROM transactions WHERE transaction_id=?", (transaction_id, ))
+    cur.execute("DELETE FROM transactions WHERE transaction_id=?", (transaction_id,))
     return cur.rowcount
 
 
@@ -329,7 +334,7 @@ def get_transaction(con: sqlite3.Connection, transaction_id: int) -> Transaction
         amount_minor, currency, type, merchant_message,
         recipient, sender FROM transactions WHERE transaction_id=?
         """,
-    (transaction_id,))
+                      (transaction_id,))
     row = cur.fetchone()
     if row is None:
         return None

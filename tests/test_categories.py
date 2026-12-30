@@ -146,18 +146,21 @@ def test_get_nonexistent_category(con):
 def test_get_categories_only_default(con):
     result = get_categories(con)
 
-    assert len(result) == 1
+    assert len(result) == 2
     assert isinstance(result[0], Category)
-    assert result[0].category_id == 0
-    assert result[0].category_name == "Uncategorized"
+    assert result[0].category_id == -1
+    assert result[1].category_id == 0
+    assert result[0].category_name == "Other"
+    assert result[1].category_name == "Uncategorized"
 
 
 def test_get_categories(con):
     categories = get_categories(con)
 
     assert isinstance(categories, list)
-    assert len(categories) == 1
-    assert categories[0].category_id == 0
+    assert len(categories) == 2
+    assert categories[0].category_id == -1
+    assert categories[1].category_id == 0
 
 
 def test_delete_category(con):
