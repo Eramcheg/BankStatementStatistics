@@ -13,10 +13,10 @@ class Transaction:
     amount_minor: int
     currency: str
     type: str
-    merchant_id: int | None
-    merchant_message: str | None
-    recipient: str | None
-    sender: str | None
+    merchant_id: int | None = None
+    merchant_message: str | None = None
+    recipient: str | None = None
+    sender: str | None = None
     category_id: int = 0
 
     def __post_init__(self):
