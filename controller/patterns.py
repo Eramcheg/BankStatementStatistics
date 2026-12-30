@@ -29,7 +29,7 @@ TRANSACTION_PATTERNS = {
     "card_payment": (
         r"(\d{2}\.\d{2})\."
         r"[ \t]+Transakce[ \t]+platební[ \t]+kartou[ \t]+"
-        r"\d+[ \t]+"
+        r"(\d+[ \t]+)"
         r"(-?\d+(?: \d{3})*,\d{2})[ \t]+"
         r"(-?\d+(?: \d{3})*,\d{2})\n"
         r"\d+[ \t]+\d+[ \t]+\d+\n"
@@ -39,7 +39,7 @@ TRANSACTION_PATTERNS = {
     "top_up": (
         r"(\d{2}\.\d{2})\.[ \t]+"                                           # Date
         r"Platba[ \t]+služeb[ \t]+mobilního[ \t]+operátora[ \t]+DOBÍJENÍ[ \t]+O2[ \t]+"    #
-        r"\d+[ \t]+"
+        r"(\d+[ \t]+)"
         r"(-?\d+(?: \d{3})*,\d{2})[ \t]+"
         r"(-?\d+(?: \d{3})*,\d{2})\n"
     ),
@@ -47,7 +47,7 @@ TRANSACTION_PATTERNS = {
         r"(\d{2}\.\d{2})\.[ \t]+"
         r"Bezhotovostní[ \t]+převod[ \t]+EB[ \t]+" 
         r"([^\d\n]+?)[ \t]+"               # Sender name 
-        r"\d+[ \t]+"                       # transaction number
+        r"(\d+[ \t]+)"                       # transaction number
         r"(-?\d+(?: \d{3})*,\d{2})[ \t]+"  # Amount
         r"(-?\d+(?: \d{3})*,\d{2})\n"      # Balance
         ),
@@ -55,7 +55,7 @@ TRANSACTION_PATTERNS = {
         r"(\d{2}\.\d{2})\.[ \t]+"          # Date
         r"Příchozí[ \t]+úhrada[ \t]+"
         r"([^\d\n]+?)[ \t]+"               # Sender name
-        r"\d+[ \t]+"
+        r"(\d+[ \t]+)"
         r"(-?\d+(?: \d{3})*,\d{2})[ \t]+"  # Amount
         r"(-?\d+(?: \d{3})*,\d{2})\n"      # Balance
         r"((?:\d+-)?\d+/\d{4})"            # Sender bank number
@@ -64,7 +64,7 @@ TRANSACTION_PATTERNS = {
         r"(\d{2}\.\d{2})\."                # Date
         r"[ \t]+Odchozí[ \t]+úhrada[ \t]+"
         r"([^\d\r\n]*?)[ \t]*"             # Recipient name
-        r"\d+[ \t]+"
+        r"(\d+[ \t]+)"
         r"(-?\d+(?: \d{3})*,\d{2})[ \t]+"  # Amount
         r"(-?\d+(?: \d{3})*,\d{2})\n"      # Balance
         r"((?:\d+-)?\d+/\d{4})"            # Recipient bank number

@@ -1,16 +1,19 @@
+from decimal import Decimal
+
+from model.db_models import Transaction, Category
 
 
-def show_statistics(transactions, categories, period):
+def show_statistics(transactions: list[Transaction], categories: list[Category], period):
 
     statistics = {}
-    sum = 0
-    a = 0
+    sum:Decimal = Decimal("0")
+
     for category in categories:
         category_id = category.category_id
-        for t_item in transactions:
-            if t_item.category == category_id:
-                sum += t_item.amount
-        if sum==0:
+        for transaction in transactions:
+            if transaction.category_id == category_id:
+                sum += transaction.amount
+        if sum == 0:
             continue
         statistics[f'{category_id}'] = sum
 

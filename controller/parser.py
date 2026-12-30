@@ -70,6 +70,11 @@ def parse_table_values(string, value_type, statement_year=0):
         value = value.replace(",", ".")
         return Decimal(value)
 
+    elif value_type == "integer":
+        value = string.replace(" ", "").replace("\xa0", "")
+        value = value.replace(",", ".")
+        return int(value)
+
     elif value_type == "date":
         date = string.replace(" ", "")
 

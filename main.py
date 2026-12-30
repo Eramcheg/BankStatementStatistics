@@ -1,4 +1,5 @@
 import sqlite3
+from dataclasses import replace
 
 import pdfplumber
 import re
@@ -6,8 +7,10 @@ import json
 # the command to clear is `cls` on Windows and `clear` on most everything else
 
 from controller.parser import identify_transfer_category, identify_merchant, parse_main_values, parse_table_values
-from database.db import initialize_database, get_connection, get_merchants, get_categories
-from model.models import Transaction
+from database.db import initialize_database, get_connection, get_merchants, get_categories, \
+    upsert_transaction
+from model.db_models import Transaction
+
 from view.view import show_statistics
 from controller.patterns import (
     STATEMENT_PATTERNS,
@@ -30,7 +33,7 @@ def read_pdf(connection: sqlite3.Connection):
 
     results = {}
 
-    with pdfplumber.open("statements/statement_26_10.pdf") as pdf:
+    with pdfplumber.open("statements/statement_26_05.pdf") as pdf:
 
         page_text = ""
         for p_page in pdf.pages:
@@ -84,17 +87,19 @@ def read_pdf(connection: sqlite3.Connection):
                 t_date = parse_table_values(x_match.group(1), "date", statement_year)
                 counter_party = None
                 if t_type in ["card_payment", "top_up"]:
-                    t_amount = parse_table_values(x_match.group(2), "decimal")
-                else:
-                    counter_party = parse_table_values(x_match.group(2), "str")
+                    t_bank_id = parse_table_values(x_match.group(2), "integer")
                     t_amount = parse_table_values(x_match.group(3), "decimal")
+                else:
+                    t_bank_id = parse_table_values(x_match.group(3), "integer")
+                    counter_party = parse_table_values(x_match.group(2), "str")
+                    t_amount = parse_table_values(x_match.group(4), "decimal")
                 t_recipient = None
                 t_sender = None
                 merchant_message = None
                 if t_type == "card_payment":
-                    merchant_message = parse_table_values(x_match.group(4).lower(), "str")
+                    merchant_message = parse_table_values(x_match.group(5).lower(), "str")
                     t_merchant = identify_merchant(merchant_message, merchants)
-                    t_category = t_merchant.category_id
+                    t_category = t_merchant.category_id if t_merchant is not None else 0
                 elif t_type in "top_up":
                     t_merchant = None
                     t_category = identify_transfer_category(t_type, t_amount, None, t_date, TRANSACTION_FILTERS)
@@ -114,17 +119,23 @@ def read_pdf(connection: sqlite3.Connection):
                     t_merchant = None
                     t_category = 0
 
-                transactions_calculated.append(Transaction(
-                    date=t_date,
-                    amount=t_amount,
+                transaction = Transaction(
+                    category_id=t_category,
+                    merchant_id=t_merchant.merchant_id if t_merchant is not None else None,
+                    transaction_date=t_date,
+                    bank_transaction_id=t_bank_id,
+                    amount_minor=round(t_amount*100),
                     currency="CZK",
                     type=t_type,
-                    merchant=t_merchant,
-                    merchant_message=merchant_message,      
-                    category=t_category,
+                    merchant_message=merchant_message,
+                    recipient=t_recipient,
                     sender=t_sender,
-                    recipient=t_recipient
-                ))
+                    transaction_id=None
+                )
+                transaction_id = upsert_transaction(connection, transaction)
+                transaction.transaction_id = transaction_id
+                transactions_calculated.append(transaction)
+
                 flag = True
                 break
             if not flag:
@@ -157,6 +168,8 @@ def main():
     connection = get_connection()
     initialize_database(connection)
     read_pdf(connection)
+    connection.commit()
+    connection.close()
     print("CSOB Expense Tracker")
 
 
