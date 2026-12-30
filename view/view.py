@@ -1,18 +1,21 @@
 
 
-def show_statistics(transactions, merchants, period):
-    unique_categories = sorted(list(set(map(lambda merchant:  merchant.get('category'), merchants.values()))))
+def show_statistics(transactions, categories, period):
+
     statistics = {}
     sum = 0
-    for category in unique_categories:
+    a = 0
+    for category in categories:
+        category_id = category.category_id
         for t_item in transactions:
-            if t_item.category == category:
+            if t_item.category == category_id:
                 sum += t_item.amount
         if sum==0:
             continue
-        statistics[category] = sum
+        statistics[f'{category_id}'] = sum
 
         print("--------------------------------------------------------------------------")
-        print(f"{period.get('start')}-{period.get('end')} in {category} you had spent {sum} CZK")
+        print(f"{period.get('start')}-{period.get('end')} in {category.category_name} you had spent {sum} CZK")
+
         sum = 0
     print("--------------------------------------------------------------------------")

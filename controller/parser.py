@@ -1,21 +1,24 @@
 from datetime import datetime
 from decimal import Decimal
 
-def identify_merchant(m_message, merchants):
+from model.db_models import Merchant
+
+
+def identify_merchant(m_message, merchants: list[Merchant]) -> Merchant | None:
     message = m_message.casefold()
 
-    for merchant, m_attributes in merchants.items():
-        for keyword in m_attributes.get('alias'):
+    for merchant in merchants:
+        for keyword in merchant.aliases:
             if keyword.casefold() in message:
                 return merchant
-    return "Other"
+    return None
 
 
 def identify_transfer_category(name, amount, direction, date, rules):
     name = name.strip().casefold()
     t_date = date
     if not direction:
-        direction = "incoming" if amount>0 else "outgoing"
+        direction = "incoming" if amount > 0 else "outgoing"
 
     for rule in rules.get(direction, []):
         names = {n.strip().casefold() for n in rule["names"]}
@@ -25,10 +28,10 @@ def identify_transfer_category(name, amount, direction, date, rules):
             continue
         if name not in names:
             continue
-        if amount <= rule.get("min_amount", float("-inf")) or amount > rule.get("max_amount", float("inf")):
+        if amount < rule.get("min_amount", float("-inf")) or amount > rule.get("max_amount", float("inf")):
             continue
-        return rule.get("category", "Other")
-    return "incoming_payment" if direction == "incoming"  else "outgoing_payment"
+        return rule.get("category", 0)
+    return 0
 
 
 def parse_main_values(match, value_type, statement_year=0):

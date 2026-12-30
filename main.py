@@ -1,9 +1,12 @@
+import sqlite3
+
 import pdfplumber
 import re
 import json
 # the command to clear is `cls` on Windows and `clear` on most everything else
 
 from controller.parser import identify_transfer_category, identify_merchant, parse_main_values, parse_table_values
+from database.db import initialize_database, get_connection, get_merchants, get_categories
 from model.models import Transaction
 from view.view import show_statistics
 from controller.patterns import (
@@ -14,14 +17,12 @@ from controller.patterns import (
 year = 2026
 
 
-def read_pdf():
+def read_pdf(connection: sqlite3.Connection):
     start_pattern = r"(?m)^\d{2}\.\d{2}\.[ \t]+"
 
     transactions_calculated = []
-
-    with open("merchants.json", encoding="utf-8") as json_data:
-        merchants = json.load(json_data)
-        json_data.close()
+    merchants = get_merchants(connection)
+    categories = get_categories(connection)
 
     with open("transaction_filters.json", encoding="utf-8") as transaction_filters:
         TRANSACTION_FILTERS = json.load(transaction_filters)
@@ -93,10 +94,10 @@ def read_pdf():
                 if t_type == "card_payment":
                     merchant_message = parse_table_values(x_match.group(4).lower(), "str")
                     t_merchant = identify_merchant(merchant_message, merchants)
-                    t_category = merchants.get(t_merchant, {}).get('category', 'Other')
+                    t_category = t_merchant.category_id
                 elif t_type in "top_up":
                     t_merchant = None
-                    t_category = "necessities"
+                    t_category = identify_transfer_category(t_type, t_amount, None, t_date, TRANSACTION_FILTERS)
                 elif t_type in "sent":
                     t_merchant = None
                     t_sender = counter_party
@@ -110,8 +111,8 @@ def read_pdf():
                     t_recipient = counter_party
                     t_category = identify_transfer_category(t_recipient, t_amount, "outgoing", t_date, TRANSACTION_FILTERS)
                 else:
-                    t_merchant = "Other"
-                    t_category = "Other"
+                    t_merchant = None
+                    t_category = 0
 
                 transactions_calculated.append(Transaction(
                     date=t_date,
@@ -131,12 +132,13 @@ def read_pdf():
         for T in transactions_calculated:
             print(T)
 
-        show_statistics(transactions_calculated, merchants, results["date"])
+        show_statistics(transactions_calculated, categories, results["date"])
         print("=========================================+====")
         print(f"Overall {overall_transactions}")
         print(f"Overall recognised {recognized_transactions}")
         print("=============================================")
         print(results)
+        connection.commit()
 
 
 def extract_transactions(pdf):
@@ -152,7 +154,9 @@ def calculate_monthly_expenses(transactions):
 def main():
     # # Your program starts here
     # os.system('cls' if os.name == 'nt' else 'clear')
-    read_pdf()
+    connection = get_connection()
+    initialize_database(connection)
+    read_pdf(connection)
     print("CSOB Expense Tracker")
 
 
