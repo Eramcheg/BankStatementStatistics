@@ -7,7 +7,7 @@ from database.db import (
     insert_merchant_alias,
     get_merchant_aliases,
     get_merchant_by_alias,
-    delete_transaction, delete_category, get_transactions, update_transaction,
+    delete_transaction, delete_category, get_transactions, update_transaction, upsert_transaction,
 )
 import sqlite3
 import pytest
@@ -323,6 +323,222 @@ def test_update_correct_transaction(
 
     assert transactions[second_id]["merchant_id"] == transaction.merchant_id
     assert transactions[second_id]["category_id"] == transaction.category_id
+
+
+def test_upsert_transaction_insert(con, transaction):
+    result = upsert_transaction(con, transaction)
+
+    row = con.execute(
+        "SELECT * FROM transactions WHERE transaction_id = ?",
+        (result,)
+    ).fetchone()
+
+    assert row is not None
+    assert row["transaction_id"] == result
+    assert row["transaction_hash"] == transaction.transaction_hash
+    assert row["amount_minor"] == transaction.amount_minor
+    assert row["merchant_id"] == transaction.merchant_id
+    assert row["category_id"] == transaction.category_id
+
+
+def test_upsert_transaction_update(
+    con, transaction, inserted_transaction
+):
+    cur = con.execute(
+        "INSERT INTO categories (category_name) VALUES (?)",
+        ("Entertainment",)
+    )
+    new_category = cur.lastrowid
+
+    cur = con.execute(
+        "INSERT INTO merchants (merchant_name, category_id) VALUES (?, ?)",
+        ("Netflix", new_category)
+    )
+    new_merchant = cur.lastrowid
+
+    trans = replace(
+        transaction,
+        merchant_id=new_merchant,
+        category_id=new_category
+    )
+
+    result = upsert_transaction(con, trans)
+
+    row = con.execute(
+        "SELECT * FROM transactions WHERE transaction_id = ?",
+        (result,)
+    ).fetchone()
+
+    assert result == inserted_transaction
+    assert row is not None
+    assert row["merchant_id"] == new_merchant
+    assert row["category_id"] == new_category
+    assert row["transaction_hash"] == transaction.transaction_hash
+
+    count = con.execute(
+        "SELECT COUNT(*) FROM transactions"
+    ).fetchone()[0]
+
+    assert count == 1
+
+
+def test_upsert_transaction_idempotent(con, transaction):
+    first_id = upsert_transaction(con, transaction)
+    second_id = upsert_transaction(con, transaction)
+    third_id = upsert_transaction(con, transaction)
+
+    assert first_id == second_id == third_id
+
+    count = con.execute(
+        "SELECT COUNT(*) FROM transactions"
+    ).fetchone()[0]
+
+    assert count == 1
+
+
+def test_upsert_multiple_transactions(con, transaction):
+    second_transaction = replace(
+        transaction,
+        bank_transaction_id=transaction.bank_transaction_id + 1,
+        amount_minor=transaction.amount_minor + 100
+    )
+
+    first_id = upsert_transaction(con, transaction)
+    second_id = upsert_transaction(con, second_transaction)
+
+    assert first_id != second_id
+
+    count = con.execute(
+        "SELECT COUNT(*) FROM transactions"
+    ).fetchone()[0]
+
+    assert count == 2
+
+
+def test_upsert_transaction_without_merchant(
+    con, transaction, inserted_transaction
+):
+    trans = replace(transaction, merchant_id=None)
+
+    result = upsert_transaction(con, trans)
+
+    row = con.execute(
+        "SELECT merchant_id FROM transactions WHERE transaction_id = ?",
+        (result,)
+    ).fetchone()
+
+    assert result == inserted_transaction
+    assert row is not None
+    assert row["merchant_id"] is None
+
+
+def test_upsert_transaction_inherits_merchant_category(
+    con, transaction, category, inserted_transaction
+):
+    cur = con.execute(
+        "INSERT INTO categories (category_name) VALUES (?)",
+        ("Entertainment",)
+    )
+    different_category = cur.lastrowid
+
+    trans = replace(
+        transaction,
+        category_id=different_category
+    )
+
+    result = upsert_transaction(con, trans)
+
+    row = con.execute(
+        "SELECT category_id FROM transactions WHERE transaction_id = ?",
+        (result,)
+    ).fetchone()
+
+    assert result == inserted_transaction
+    assert row is not None
+    assert row["category_id"] == category
+
+
+def test_upsert_transaction_invalid_merchant(
+    con, transaction, inserted_transaction
+):
+    trans = replace(
+        transaction,
+        merchant_id=999999
+    )
+
+    with pytest.raises(ValueError):
+        upsert_transaction(con, trans)
+
+
+def test_upsert_transaction_invalid_category(
+    con, transaction, inserted_transaction
+):
+    trans = replace(
+        transaction,
+        merchant_id=None,
+        category_id=999999
+    )
+
+    with pytest.raises(sqlite3.IntegrityError):
+        upsert_transaction(con, trans)
+
+
+def test_upsert_duplicate_bank_transaction(
+    con, transaction, inserted_transaction
+):
+    duplicate = replace(
+        transaction,
+        amount_minor=transaction.amount_minor + 100
+    )
+
+    assert duplicate.transaction_hash != transaction.transaction_hash
+
+    with pytest.raises(
+        sqlite3.IntegrityError,
+        match="transactions.transaction_date, transactions.bank_transaction_id"
+    ):
+        upsert_transaction(con, duplicate)
+
+
+def test_upsert_preserves_original_transaction_data(
+    con, transaction, inserted_transaction
+):
+    before = con.execute(
+        "SELECT * FROM transactions WHERE transaction_id = ?",
+        (inserted_transaction,)
+    ).fetchone()
+
+    trans = replace(
+        transaction,
+        merchant_id=None,
+        category_id=0
+    )
+
+    result = upsert_transaction(con, trans)
+
+    after = con.execute(
+        "SELECT * FROM transactions WHERE transaction_id = ?",
+        (result,)
+    ).fetchone()
+
+    assert result == inserted_transaction
+
+    fields = (
+        "transaction_id",
+        "transaction_hash",
+        "transaction_date",
+        "bank_transaction_id",
+        "amount_minor",
+        "currency",
+        "type",
+        "merchant_message",
+        "recipient",
+        "sender",
+        "created_at"
+    )
+
+    for field in fields:
+        assert before[field] == after[field], f"{field} was modified"
 
 
 def test_get_transaction(con, transaction, inserted_transaction):

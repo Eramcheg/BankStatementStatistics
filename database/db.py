@@ -321,6 +321,60 @@ def update_transaction(con: sqlite3.Connection, transaction_id: int, merchant_id
     return cur.rowcount
 
 
+def upsert_transaction(con: sqlite3.Connection, transaction: Transaction) -> int:
+    category_id = transaction.category_id
+    if transaction.merchant_id is not None:
+        row = con.execute(
+            "SELECT category_id FROM merchants WHERE merchant_id = ?",
+            (transaction.merchant_id,)
+        ).fetchone()
+
+        if row is None:
+            raise ValueError("Merchant does not exist")
+
+        category_id = row["category_id"]
+
+    cursor = con.execute("""
+            INSERT INTO transactions (
+                transaction_hash,
+                transaction_date,
+                bank_transaction_id,
+                amount_minor,
+                currency,
+                type,
+                merchant_id,
+                merchant_message,
+                recipient,
+                sender,
+                category_id
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(transaction_hash) DO UPDATE SET
+            category_id = excluded.category_id,
+            merchant_id = excluded.merchant_id
+
+      
+    """, (
+        transaction.transaction_hash,
+        transaction.transaction_date.isoformat(),
+        transaction.bank_transaction_id,
+        transaction.amount_minor,
+        transaction.currency,
+        transaction.type,
+        transaction.merchant_id,
+        transaction.merchant_message,
+        transaction.recipient,
+        transaction.sender,
+        category_id
+    ))
+    row = con.execute(
+        "SELECT transaction_id FROM transactions WHERE transaction_hash = ?",
+        (transaction.transaction_hash,)
+    ).fetchone()
+
+    return row["transaction_id"]
+
+
 def delete_transaction(con: sqlite3.Connection, transaction_id: int) -> int:
     cur = con.cursor()
     cur.execute("DELETE FROM transactions WHERE transaction_id=?", (transaction_id,))
